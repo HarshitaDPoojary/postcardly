@@ -1,0 +1,251 @@
+@import url('https://fonts.googleapis.com/css2?family=Special+Elite&family=Cutive&family=Kalam:wght@400;700&family=Lora:ital,wght@0,400;0,500;0,600;0,700;1,400;1,500;1,600;1,700&family=Dancing+Script:wght@400;500;600;700&family=Pacifico&family=Caveat:wght@400;500;600;700&family=Shadows+Into+Light&family=Satisfy&family=Indie+Flower&family=Cinzel:wght@400;500;600&family=Great+Vibes&family=Permanent+Marker&family=Yellowtail&family=Parisienne&family=Oleo+Script:wght@400;700&family=Lobster+Two:ital,wght@0,400;0,700;1,400;1,700&family=Courgette&family=Comic+Neue:ital,wght@0,300;0,400;0,700;1,300;1,400;1,700&family=Delius&family=Sacramento&family=Zeyada&family=Allura&family=Caveat+Brush&family=Cookie&family=Tangerine:wght@400;700&family=Homemade+Apple&family=Handlee&family=Italianno&family=Alex+Brush&family=Reenie+Beanie&family=Nothing+You+Could+Do&family=Playball&family=Leckerli+One&family=Gochi+Hand&family=La+Belle+Aurore&display=swap');
+
+/* React Quill Base Styles */
+@import 'react-quill/dist/quill.snow.css';
+
+/* --- GLOBAL & LAYOUT --- */
+body {
+  font-family: 'Inter', sans-serif;
+  background-color: #f8fafc;
+}
+
+/* --- WIZARD STEPS --- */
+.step-card {
+  background: white;
+  border: 1px solid #e2e8f0;
+  border-radius: 16px;
+  padding: 32px;
+  margin-bottom: 24px;
+  box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.05);
+  transition: all 0.3s ease;
+  opacity: 0.5;
+  pointer-events: none;
+}
+
+.step-card.active {
+  opacity: 1;
+  pointer-events: auto;
+  border-color: #cbd5e1;
+  box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.08);
+  transform: translateY(0);
+}
+
+.step-card.completed {
+  opacity: 1;
+  pointer-events: none; /* Lock completed steps or allow edit via button */
+  background: #f8fafc;
+}
+
+.step-header {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin-bottom: 24px;
+}
+
+.step-number {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: #e2e8f0;
+  color: #64748b;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.active .step-number {
+  background: #4f46e5;
+  color: white;
+}
+
+.completed .step-number {
+  background: #10b981;
+  color: white;
+}
+
+.step-title {
+  font-size: 20px;
+  font-weight: 600;
+  color: #1e293b;
+  margin: 0;
+}
+
+/* --- FORMS --- */
+.form-group {
+  margin-bottom: 16px;
+}
+.form-label {
+  display: block;
+  font-size: 14px;
+  font-weight: 500;
+  color: #475569;
+  margin-bottom: 6px;
+}
+.form-input {
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  font-size: 15px;
+  transition: border-color 0.2s;
+  outline: none;
+}
+.form-input:focus {
+  border-color: #4f46e5;
+  box-shadow: 0 0 0 3px rgba(79, 70, 229, 0.1);
+}
+
+.btn {
+  padding: 10px 20px;
+  border-radius: 8px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all 0.2s;
+  border: none;
+}
+.btn-primary {
+  background: #4f46e5;
+  color: white;
+}
+.btn-primary:hover { background: #4338ca; }
+.btn-primary:disabled { background: #94a3b8; cursor: not-allowed; }
+
+.btn-secondary {
+  background: white;
+  border: 1px solid #cbd5e1;
+  color: #475569;
+}
+.btn-secondary:hover { background: #f1f5f9; }
+
+/* --- POSTCARD PREVIEW --- */
+.postcard-preview-container {
+  background: #e0e7ff;
+  padding: 20px;
+  border-radius: 12px;
+  margin-top: 20px;
+  display: flex;
+  justify-content: center;
+}
+
+.postcard-back {
+  width: 600px;
+  height: 400px;
+  background: white;
+  display: grid;
+  grid-template-columns: 1.3fr 1fr;
+  box-shadow: 0 10px 25px rgba(0,0,0,0.1);
+  position: relative;
+  font-family: 'Special Elite', monospace; /* Fallback */
+  overflow: hidden;
+}
+
+/* Left Side (Message) */
+.pc-message-area {
+  padding: 24px;
+  border-right: 1px solid #f1f5f9;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+/* Right Side (Address) */
+.pc-address-area {
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  position: relative;
+}
+
+.pc-stamp {
+  position: absolute;
+  top: 20px;
+  right: 20px;
+  width: 60px;
+  height: 70px;
+  background: #f1f5f9;
+  border: 2px dashed #cbd5e1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #cbd5e1;
+  font-size: 12px;
+}
+
+.pc-lines {
+  margin-top: 60px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.pc-line {
+  border-bottom: 1px solid #e2e8f0;
+  min-height: 24px;
+  font-size: 14px;
+  font-family: 'Special Elite', monospace;
+  color: #334155;
+  padding-bottom: 2px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* --- QUILL EDITOR CUSTOMIZATION --- */
+.ql-container {
+  font-size: 16px;
+  font-family: inherit;
+  border-bottom-left-radius: 8px;
+  border-bottom-right-radius: 8px;
+  background: white;
+}
+.ql-toolbar {
+  border-top-left-radius: 8px;
+  border-top-right-radius: 8px;
+  background: #f8fafc;
+  border-color: #cbd5e1 !important;
+}
+.ql-container.ql-snow {
+  border-color: #cbd5e1 !important;
+}
+.ql-editor {
+  min-height: 180px;
+  max-height: 300px;
+  overflow-y: auto;
+}
+
+/* Map Quill fonts classes to actual font families */
+.ql-font-special-elite { font-family: 'Special Elite'; }
+.ql-font-caveat { font-family: 'Caveat'; }
+.ql-font-dancing-script { font-family: 'Dancing Script'; }
+.ql-font-shadows-into-light { font-family: 'Shadows Into Light'; }
+.ql-font-indie-flower { font-family: 'Indie Flower'; }
+.ql-font-pacifico { font-family: 'Pacifico'; }
+.ql-font-gloria-hallelujah { font-family: 'Gloria Hallelujah'; }
+
+/* Rendered content inside postcard preview */
+.ql-editor-content p { margin: 0; padding: 0; }
+.ql-editor-content ul, .ql-editor-content ol { padding-left: 1.5em; margin: 0; }
+
+/* Upload Dropzone */
+.upload-zone {
+  border: 2px dashed #cbd5e1;
+  border-radius: 12px;
+  padding: 40px;
+  text-align: center;
+  background: #f8fafc;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+.upload-zone:hover {
+  border-color: #4f46e5;
+  background: #eef2ff;
+}
+.preview-image {
+  max-height: 300px;
+  max-width: 100%;
+  border-radius: 8px;
+  box-shadow: 0 4px 12px rgba(0,0,0,0.1);
+}
