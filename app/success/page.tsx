@@ -1,14 +1,12 @@
 'use client';
 
-import { useState } from "react";
-import Stripe from "stripe";
+import React, { useState } from "react";
 
 export default function SuccessPage({
   searchParams,
 }: {
   searchParams: { session_id?: string };
 }) {
-  const [isFlipped, setIsFlipped] = useState(false);
   const sessionId = searchParams.session_id;
   
   if (!sessionId) {
@@ -31,7 +29,7 @@ function SuccessContent({ sessionId }: { sessionId: string }) {
 
   // Fetch session data on mount
   React.useEffect(() => {
-    fetch(`/api/get-session?session_id=${sessionId}`)
+    fetch(`/api/get-session?session_id=${encodeURIComponent(sessionId)}`)
       .then(r => r.json())
       .then(result => {
         setData(result);
@@ -270,5 +268,3 @@ function SuccessContent({ sessionId }: { sessionId: string }) {
     </main>
   );
 }
-
-import React from "react";

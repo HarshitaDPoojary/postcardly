@@ -1,3 +1,5 @@
+import { estimateMessageLines, MAX_MESSAGE_LINES } from "./messageFit";
+
 // Stripe allows 500 characters per metadata value, which is also the message limit in the UI.
 export const MAX_MESSAGE = 500;
 export const MAX_SIGNATURE = 100;
@@ -26,6 +28,9 @@ export function readCheckout(body: any, cloudName: string): Result {
   if (required.some((key) => !metadata[key])) return { error: "Missing required fields" };
   if (metadata.message.length > MAX_MESSAGE) {
     return { error: `Message must be ${MAX_MESSAGE} characters or fewer` };
+  }
+  if (estimateMessageLines(metadata.message) > MAX_MESSAGE_LINES) {
+    return { error: "Message has too many lines to fit on the postcard. Please remove some line breaks." };
   }
   if (metadata.signature.length > MAX_SIGNATURE) {
     return { error: `Signature must be ${MAX_SIGNATURE} characters or fewer` };

@@ -1,10 +1,7 @@
 "use client";
 
-import React, { useEffect, useState, useRef } from "react";
-import dynamic from "next/dynamic";
-
-// Dynamically import Quill to avoid SSR issues
-const ReactQuill = dynamic(() => import('react-quill'), { ssr: false });
+import React, { useEffect, useState } from "react";
+import { estimateMessageLines, MAX_MESSAGE_LINES } from "@/lib/messageFit";
 
 interface SimpleAddress {
   name: string;
@@ -84,17 +81,15 @@ export default function HomePage() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
 
-  // Quill editor ref
-  const quillRef = useRef<any>(null);
-
   const maxMessageLength = 500;
 
   const backendBase = ""; // same origin
 
   const canUploadImage = addressVerified;
   const canWriteMessage = addressVerified && !!imagePreview;
+  const messageFits = estimateMessageLines(message.trim()) <= MAX_MESSAGE_LINES;
   const canSubmit =
-    canWriteMessage && message.trim().length > 0 && !isSubmitting;
+    canWriteMessage && message.trim().length > 0 && messageFits && !isSubmitting;
 
   // Reset image and message when address verification is lost
   useEffect(() => {
@@ -117,87 +112,86 @@ export default function HomePage() {
     }
   }, [imagePreview]);
 
-  // Image processing functions
-  const POSTCARD_ASPECT_RATIO = 1.5; // Standard 4"x6" postcard ratio (6÷4 = 1.5)
-  const MAX_IMAGE_SIZE = 1200; // Max dimension in pixels
+  // Image processing functions.
+  // Lob prints a 4x6 postcard at 6.25 x 4.25 in including bleed, at 300 DPI.
+  const PRINT_WIDTH = 1875;
+  const PRINT_HEIGHT = 1275;
+  const PRINT_ASPECT_RATIO = PRINT_WIDTH / PRINT_HEIGHT;
+  // A crop narrower than this prints visibly soft.
+  const MIN_CROP_WIDTH = 1200;
 
-  function resizeAndCropImage(file: File): Promise<string> {
-    return new Promise((resolve) => {
+  function loadImage(src: string): Promise<HTMLImageElement> {
+    return new Promise((resolve, reject) => {
       const img = new Image();
-      const canvas = document.createElement('canvas');
-      const ctx = canvas.getContext('2d')!;
-      
-      img.onload = () => {
-        const { width, height } = img;
-        const imageAspectRatio = width / height;
-        
-        // Always auto-fit large images or incorrect aspect ratios
-        // Set canvas to postcard dimensions
-        canvas.width = 600;
-        canvas.height = 400;
-        
-        // Fill with white background
-        ctx.fillStyle = 'white';
-        ctx.fillRect(0, 0, 600, 400);
-        
-        let drawWidth, drawHeight, drawX, drawY;
-        
-        if (imageAspectRatio > POSTCARD_ASPECT_RATIO) {
-          // Image is wider - fit by height and crop sides
-          drawHeight = 400;
-          drawWidth = drawHeight * imageAspectRatio;
-          drawX = (600 - drawWidth) / 2; // Center horizontally
-          drawY = 0;
-        } else {
-          // Image is taller or exact ratio - fit by width and crop top/bottom
-          drawWidth = 600;
-          drawHeight = drawWidth / imageAspectRatio;
-          drawX = 0;
-          drawY = (400 - drawHeight) / 2; // Center vertically
-        }
-        
-        // Draw the image fitted and cropped
-        ctx.drawImage(img, drawX, drawY, drawWidth, drawHeight);
-        
-        resolve(canvas.toDataURL('image/jpeg', 0.9));
-      };
-      
+      img.onload = () => resolve(img);
+      img.onerror = () =>
+        reject(new Error("We couldn't read this image. Please use a JPG or PNG."));
+      img.src = src;
+    });
+  }
+
+  function readFileAsDataUrl(file: File): Promise<string> {
+    return new Promise((resolve, reject) => {
       const reader = new FileReader();
-      reader.onload = (e) => {
-        img.src = e.target?.result as string;
-      };
+      reader.onload = () => resolve(reader.result as string);
+      reader.onerror = () => reject(new Error("We couldn't read this file."));
       reader.readAsDataURL(file);
     });
   }
-  
+
+  // Draws one region of the source image onto a print-size canvas.
+  function renderPrintImage(
+    img: HTMLImageElement,
+    sx: number,
+    sy: number,
+    sw: number,
+    sh: number
+  ): string {
+    const canvas = document.createElement("canvas");
+    canvas.width = PRINT_WIDTH;
+    canvas.height = PRINT_HEIGHT;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) throw new Error("Could not get canvas context");
+    ctx.fillStyle = "white";
+    ctx.fillRect(0, 0, PRINT_WIDTH, PRINT_HEIGHT);
+    ctx.imageSmoothingQuality = "high";
+    ctx.drawImage(img, sx, sy, sw, sh, 0, 0, PRINT_WIDTH, PRINT_HEIGHT);
+    return canvas.toDataURL("image/jpeg", 0.92);
+  }
+
+  // Centre-crops the photo to the postcard shape at print resolution.
+  // Returns the untouched original too, so a later crop starts from full resolution.
+  async function resizeAndCropImage(file: File): Promise<{ original: string; print: string }> {
+    const original = await readFileAsDataUrl(file);
+    const img = await loadImage(original);
+    const w = img.naturalWidth;
+    const h = img.naturalHeight;
+
+    let sw = w;
+    let sh = w / PRINT_ASPECT_RATIO;
+    if (sh > h) {
+      sh = h;
+      sw = h * PRINT_ASPECT_RATIO;
+    }
+    if (sw < MIN_CROP_WIDTH) {
+      throw new Error(
+        `This photo is ${w}×${h} pixels and would print blurry. Please choose a larger photo (at least ${MIN_CROP_WIDTH} pixels wide).`
+      );
+    }
+    return { original, print: renderPrintImage(img, (w - sw) / 2, (h - sh) / 2, sw, sh) };
+  }
+
   function applyCrop(imageX: number, imageY: number): Promise<string> {
     return new Promise((resolve, reject) => {
       if (!originalImage) {
-        console.log('No original image available');
         resolve('');
         return;
       }
-      
+
       const img = new Image();
-      
+
       img.onload = () => {
         try {
-          const canvas = document.createElement('canvas');
-          const ctx = canvas.getContext('2d');
-          
-          if (!ctx) {
-            reject(new Error('Could not get canvas context'));
-            return;
-          }
-          
-          // Set canvas to postcard dimensions (600x400)
-          canvas.width = 600;
-          canvas.height = 400;
-          
-          // Fill with white background
-          ctx.fillStyle = 'white';
-          ctx.fillRect(0, 0, 600, 400);
-          
           // The crop area is fixed at 20% from edges, 60% size
           // We need to calculate what part of the original image to extract
           const cropModalWidth = 500; // approximate modal width
@@ -229,24 +223,11 @@ export default function HomePage() {
           const sourceWidth = Math.min(cropBoxWidth * scaleX, img.naturalWidth - sourceX);
           const sourceHeight = Math.min(cropBoxHeight * scaleY, img.naturalHeight - sourceY);
           
-          console.log('Crop calculation:', {
-            imagePosition: { x: imageX, y: imageY },
-            cropBox: { x: cropBoxX, y: cropBoxY, width: cropBoxWidth, height: cropBoxHeight },
-            source: { x: sourceX, y: sourceY, width: sourceWidth, height: sourceHeight },
-            naturalSize: { width: img.naturalWidth, height: img.naturalHeight }
-          });
-          
-          // Draw the cropped image
-          if (sourceWidth > 0 && sourceHeight > 0) {
-            ctx.drawImage(
-              img,
-              sourceX, sourceY, sourceWidth, sourceHeight,
-              0, 0, 600, 400
-            );
+          if (sourceWidth <= 0 || sourceHeight <= 0) {
+            resolve('');
+            return;
           }
-          
-          const dataURL = canvas.toDataURL('image/jpeg', 0.9);
-          resolve(dataURL);
+          resolve(renderPrintImage(img, sourceX, sourceY, sourceWidth, sourceHeight));
         } catch (error) {
           console.error('Error applying crop:', error);
           reject(error);
@@ -560,9 +541,9 @@ export default function HomePage() {
     
     try {
       // Create a local preview only (don't upload yet)
-      const processed = await resizeAndCropImage(file);
-      setImagePreview(processed);
-      setOriginalImage(processed);
+      const { original, print } = await resizeAndCropImage(file);
+      setImagePreview(print);
+      setOriginalImage(original);
       
       // Store the file for later upload after checkout
       setImageMetadata({
@@ -587,10 +568,7 @@ export default function HomePage() {
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (!canSubmit || !verifiedAddress) {
-      console.log("Submit blocked:", { canSubmit, verifiedAddress: !!verifiedAddress });
-      return;
-    }
+    if (!canSubmit || !verifiedAddress) return;
 
     setSubmitError(null);
     setIsSubmitting(true);
@@ -1008,8 +986,7 @@ export default function HomePage() {
                         
                         // Clear selection
                         selection.removeAllRanges();
-                      } catch (error) {
-                        console.log('Font selection error:', error);
+                      } catch {
                         // Fallback to execCommand
                         document.execCommand("fontName", false, val);
                       }
@@ -1233,6 +1210,11 @@ export default function HomePage() {
                 <p className="char-count">
                   {message.length}/{maxMessageLength} characters
                 </p>
+                {!messageFits && (
+                  <p className="char-count" style={{ color: '#dc2626' }}>
+                    Too many lines to fit on the postcard. Please remove some line breaks.
+                  </p>
+                )}
               </div>
 
               <div className="message-container">
@@ -1326,7 +1308,7 @@ export default function HomePage() {
           <div className="modal-card crop-modal">
             <h3>Adjust your image</h3>
             <p className="modal-text">
-              Your image doesn't quite fit postcard dimensions. Drag to select the area you want to show.
+              Your image doesn&apos;t quite fit postcard dimensions. Drag to select the area you want to show.
             </p>
             <div className="crop-container">
               <div className="crop-image-wrapper">
@@ -1412,15 +1394,12 @@ export default function HomePage() {
                       }
                     }
                     
-                    console.log('Starting crop with image position:', { x: currentX, y: currentY });
-                    
                     const croppedImage = await applyCrop(currentX, currentY);
                     
                     if (croppedImage && croppedImage.length > 100) {
                       setImagePreview(croppedImage);
                       setShowCropModal(false);
                       setImageNeedsCrop(false);
-                      console.log('Crop applied successfully');
                     } else {
                       console.error('Failed to generate cropped image or image is too small');
                       alert('Failed to crop image. Please try again.');

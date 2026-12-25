@@ -55,21 +55,51 @@ export async function createPostcard(
 const escapeHtml = (s: string) =>
   s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
+// Back of a 4x6 postcard as Lob renders it: 6.25 x 4.25 in including 0.125 in bleed.
+// Lob prints the recipient address, postage and barcode in an ink-free area of
+// 3.2835 x 2.375 in, 0.275 in from the right edge and 0.25 in from the bottom.
+// The message column stays left of that area, inside the 0.25 in safe margin.
+export const BACK = {
+  width: 6.25,
+  height: 4.25,
+  safe: 0.375, // bleed plus Lob's recommended safe margin
+  messageWidth: 2.2, // ends ~0.5 in before the ink-free area starts at 2.69 in
+} as const;
+
 export function buildBackHtml(message: string, signature: string, font: string): string {
   // The font name comes from the browser, so only allow plain names.
   const family = /^[A-Za-z0-9 ]{1,60}$/.test(font) ? font : "Special Elite";
+  const columnHeight = BACK.height - 2 * BACK.safe;
   return `<html>
   <head>
+    <meta charset="utf-8" />
     <link href="https://fonts.googleapis.com/css2?family=${family.replace(/ /g, "+")}&display=swap" rel="stylesheet" />
     <style>
-      body { font-family: '${family}', serif; font-size: 14px; padding: 0.5in; }
-      .message { white-space: pre-wrap; line-height: 1.4; }
-      .signature { margin-top: 16px; font-weight: 600; }
+      @page { size: ${BACK.width}in ${BACK.height}in; margin: 0; }
+      html, body { margin: 0; padding: 0; width: ${BACK.width}in; height: ${BACK.height}in; }
+      .column {
+        position: absolute;
+        left: ${BACK.safe}in;
+        top: ${BACK.safe}in;
+        width: ${BACK.messageWidth}in;
+        height: ${columnHeight}in;
+        overflow: hidden;
+        display: flex;
+        flex-direction: column;
+        font-family: '${family}', serif;
+        font-size: 9pt;
+        line-height: 1.35;
+        color: #111;
+      }
+      .message { white-space: pre-wrap; overflow-wrap: anywhere; }
+      .signature { margin-top: 0.15in; font-weight: 600; }
     </style>
   </head>
   <body>
-    <div class="message">${escapeHtml(message)}</div>
-    ${signature ? `<div class="signature">— ${escapeHtml(signature)}</div>` : ""}
+    <div class="column">
+      <div class="message">${escapeHtml(message)}</div>
+      ${signature ? `<div class="signature">— ${escapeHtml(signature)}</div>` : ""}
+    </div>
   </body>
 </html>`;
 }

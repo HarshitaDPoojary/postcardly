@@ -1,17 +1,21 @@
 import crypto from "crypto";
 
-const keyBase64 = process.env.POSTCARD_ENCRYPTION_KEY || "";
-const KEY = Buffer.from(keyBase64, "base64");
+// Read when first used rather than at import, so `next build` works without secrets.
+let key: Buffer | null = null;
 
-if (KEY.length !== 32) {
-  throw new Error(
-    "POSTCARD_ENCRYPTION_KEY must be a 32-byte key encoded in base64"
-  );
+function getKey(): Buffer {
+  if (key) return key;
+  const decoded = Buffer.from(process.env.POSTCARD_ENCRYPTION_KEY || "", "base64");
+  if (decoded.length !== 32) {
+    throw new Error("POSTCARD_ENCRYPTION_KEY must be a 32-byte key encoded in base64");
+  }
+  key = decoded;
+  return key;
 }
 
 export function encryptField(plaintext: string) {
   const iv = crypto.randomBytes(12);
-  const cipher = crypto.createCipheriv("aes-256-gcm", KEY, iv);
+  const cipher = crypto.createCipheriv("aes-256-gcm", getKey(), iv);
   const encrypted = Buffer.concat([
     cipher.update(plaintext, "utf8"),
     cipher.final(),
@@ -30,7 +34,7 @@ export function decryptField(ciphertext: string, iv: string, authTag: string) {
   const tagBuf = Buffer.from(authTag, "base64");
   const encryptedBuf = Buffer.from(ciphertext, "base64");
 
-  const decipher = crypto.createDecipheriv("aes-256-gcm", KEY, ivBuf);
+  const decipher = crypto.createDecipheriv("aes-256-gcm", getKey(), ivBuf);
   decipher.setAuthTag(tagBuf);
 
   const decrypted = Buffer.concat([

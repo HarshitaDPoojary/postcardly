@@ -9,7 +9,6 @@ export async function GET(req: NextRequest) {
       { status: 500 }
     );
   }
-  console.log(API_KEY)
 
   const { searchParams } = new URL(req.url);
   const query = (searchParams.get("query") || "").trim();
@@ -29,9 +28,7 @@ export async function GET(req: NextRequest) {
 
   const resp = await fetch(url.toString());
   if (!resp.ok) {
-    const text = await resp.text();
-    console.log(text)
-    console.error("Places autocomplete error:", text);
+    console.error("Places autocomplete error:", resp.status, await resp.text());
     return NextResponse.json(
       { error: "Autocomplete request failed" },
       { status: 500 }

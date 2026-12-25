@@ -20,19 +20,18 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Validate file type
-    if (!file.type.startsWith('image/')) {
+    // The browser sends a print-size JPEG; accept only formats Cloudinary and Lob both handle.
+    if (!['image/jpeg', 'image/png'].includes(file.type)) {
       return NextResponse.json(
-        { error: 'File must be an image' },
+        { error: 'Image must be a JPG or PNG' },
         { status: 400 }
       );
     }
 
-    // Validate file size (5MB max)
-    const maxSize = 5 * 1024 * 1024; // 5MB
+    const maxSize = 10 * 1024 * 1024; // 10MB
     if (file.size > maxSize) {
       return NextResponse.json(
-        { error: 'File size must be less than 5MB' },
+        { error: 'File size must be less than 10MB' },
         { status: 400 }
       );
     }
@@ -49,14 +48,16 @@ export async function POST(request: NextRequest) {
       cloudinary.uploader.upload_stream(
         {
           folder: 'postcards',
+          // Lob prints a 4x6 card at 6.25 x 4.25 in (with bleed) at 300 DPI, and
+          // only accepts JPG, PNG or PDF, so keep full print size and store as JPG.
           transformation: [
             {
-              width: 600,
-              height: 400,
+              width: 1875,
+              height: 1275,
               crop: 'fill',
               gravity: 'auto',
               quality: 'auto:best',
-              format: 'auto'
+              format: 'jpg'
             }
           ],
           public_id: filename,

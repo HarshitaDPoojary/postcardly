@@ -2,7 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import { MailError } from "../lib/fulfillment";
-import { buildBackHtml, createPostcard } from "../lib/lob";
+import { BACK, buildBackHtml, createPostcard } from "../lib/lob";
+import { estimateMessageLines, MAX_MESSAGE_LINES } from "../lib/messageFit";
 import { readLobEvent, verifyLobSignature } from "../lib/lobWebhook";
 import { readCheckout } from "../lib/checkout";
 
@@ -60,6 +61,20 @@ test("the printed message is escaped and unsafe font names are dropped", () => {
   assert.ok(html.includes("&lt;script&gt;&amp;") && html.includes("Special Elite") && !html.includes("body{'"));
 });
 
+test("the message column stays clear of Lob's address and postage area", () => {
+  // Lob's ink-free area on a 4x6 back starts 0.275 + 3.2835 in from the right edge.
+  const inkFreeLeft = BACK.width - 0.275 - 3.2835;
+  assert.ok(BACK.safe + BACK.messageWidth < inkFreeLeft);
+  const html = buildBackHtml("hi", "me", "Lora");
+  assert.ok(html.includes(`width: ${BACK.messageWidth}in`) && html.includes(`size: ${BACK.width}in ${BACK.height}in`));
+});
+
+test("messages are measured in printed lines", () => {
+  assert.equal(estimateMessageLines("m".repeat(500)), 18);
+  assert.equal(estimateMessageLines("a\nb\n\nc"), 4);
+  assert.ok(estimateMessageLines("x\n".repeat(MAX_MESSAGE_LINES)) > MAX_MESSAGE_LINES);
+});
+
 test("checkout is refused before payment when the order cannot be printed", () => {
   const good = {
     address: { name: "A", address_line1: "1 St", city: "LA", state: "CA", zip: "90001" },
@@ -68,6 +83,7 @@ test("checkout is refused before payment when the order cannot be printed", () =
   assert.ok("metadata" in readCheckout(good, "me"));
   for (const bad of [
     null, { ...good, message: "m".repeat(501) }, { ...good, message: " " }, { ...good, address: {} },
+    { ...good, message: "line\n".repeat(MAX_MESSAGE_LINES + 1) },
     { ...good, photoUrl: "data:image/png;base64,x" }, { ...good, photoUrl: "https://res.cloudinary.com/other/a.jpg" },
   ]) assert.ok("error" in readCheckout(bad, "me"));
 });
