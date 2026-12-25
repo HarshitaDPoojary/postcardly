@@ -6,7 +6,8 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "next lint"
+    "lint": "next lint",
+    "test": "npx --yes tsx --test tests/fulfillment.test.ts tests/lob.test.ts"
   },
   "dependencies": {
     "@lob/lob-typescript-sdk": "^1.3.5",

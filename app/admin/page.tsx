@@ -166,10 +166,12 @@ function StatusPill({ status }: { status?: string | null }) {
   const s = (status || "unknown").toLowerCase();
   let bg = "bg-gray-200 text-gray-800";
 
-  if (["mailed", "in_transit", "processed_for_delivery"].includes(s)) {
+  if (["created", "mailed", "in_transit", "in_local_area", "processed_for_delivery"].includes(s)) {
     bg = "bg-blue-100 text-blue-800";
   } else if (s === "delivered") {
     bg = "bg-green-100 text-green-800";
+  } else if (["retrying", "needs_review"].includes(s)) {
+    bg = "bg-yellow-100 text-yellow-800";
   } else if (["failed", "returned"].includes(s)) {
     bg = "bg-red-100 text-red-800";
   }

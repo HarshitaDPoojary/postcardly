@@ -1,90 +1,52 @@
 import { NextResponse } from "next/server";
-import crypto from "crypto";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
-
-const WEBHOOK_SECRET = process.env.LOB_WEBHOOK_SECRET!;
+import { readLobEvent, verifyLobSignature } from "@/lib/lobWebhook";
 
 export async function POST(req: Request) {
   const rawBody = await req.text();
-  const timestamp = req.headers.get("Lob-Signature-Timestamp") || "";
-  const signatureHeader = req.headers.get("Lob-Signature") || "";
+  const valid = verifyLobSignature(
+    rawBody,
+    req.headers.get("lob-signature-timestamp") || "",
+    req.headers.get("lob-signature") || "",
+    process.env.LOB_WEBHOOK_SECRET || ""
+  );
+  if (!valid) return NextResponse.json({ error: "Invalid signature" }, { status: 400 });
 
-  // if (
-  //   !WEBHOOK_SECRET ||
-  //   !timestamp ||
-  //   !signatureHeader ||
-  //   !verifyLobSignature(rawBody, timestamp, signatureHeader, WEBHOOK_SECRET)
-  // ) {
-  //   console.error("Invalid Lob webhook signature");
-  //   return NextResponse.json({ error: "Invalid signature" }, { status: 400 });
-  // }
-
-  const event = JSON.parse(rawBody);
-  const eventType: string = event.type;
-  const postcard = event.data || event.resource || {};
-  const lobPostcardId: string = postcard.id;
-
-  if (!lobPostcardId) {
-    console.error("No postcard id in Lob webhook");
-    return NextResponse.json({ ok: true });
+  let event: unknown;
+  try {
+    event = JSON.parse(rawBody);
+  } catch {
+    return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
   }
+  const update = readLobEvent(event);
+  if (!update) return NextResponse.json({ ok: true, ignored: true });
 
-  const mappedStatus = mapLobEventToStatus(eventType);
-
-  const trackingId =
-    postcard.tracking_events?.[0]?.id ||
-    postcard.tracking_id ||
-    null;
-
-  const { error } = await supabaseAdmin
+  // Changing the row only if it has an earlier status keeps late webhooks from moving it backwards.
+  const { data, error } = await supabaseAdmin
     .from("orders")
     .update({
-      lob_status: mappedStatus,
-      lob_last_event: eventType,
+      lob_status: update.status,
+      lob_last_event: update.eventType,
       lob_last_event_at: new Date().toISOString(),
-      lob_tracking_id: trackingId,
     })
-    .eq("lob_postcard_id", lobPostcardId);
-
+    .eq("lob_postcard_id", update.postcardId)
+    .in("lob_status", update.replaces)
+    .select("id");
   if (error) {
     console.error("Error updating order from Lob webhook", error);
+    return NextResponse.json({ error: "Not saved" }, { status: 500 });
   }
+  if (data.length > 0) return NextResponse.json({ ok: true });
 
-  return NextResponse.json({ ok: true });
-}
-
-function verifyLobSignature(
-  body: string,
-  timestamp: string,
-  signatureHeader: string,
-  secret: string
-): boolean {
-  const input = `${timestamp}.${body}`;
-  const hmac = crypto.createHmac("sha256", secret);
-  hmac.update(input);
-  const expected = hmac.digest("hex");
-
-  return signatureHeader
-    .split(",")
-    .some((sig) => safeEqual(sig.trim(), expected));
-}
-
-function safeEqual(a: string, b: string): 
-
-boolean {
-  const bufA = Buffer.from(a);
-  const bufB = Buffer.from(b);
-  if (bufA.length !== bufB.length) return false;
-  return crypto.timingSafeEqual(bufA, bufB);
-}
-
-function mapLobEventToStatus(eventType: string): string {
-  const t = eventType.toLowerCase();
-  if (t.includes("delivered")) return "delivered";
-  if (t.includes("processed_for_delivery")) return "processed_for_delivery";
-  if (t.includes("in_transit")) return "in_transit";
-  if (t.includes("mailed")) return "mailed";
-  if (t.includes("returned")) return "returned";
-  if (t.includes("failed") || t.includes("undeliverable")) return "failed";
-  return "unknown";
+  // Nothing changed: either this webhook is old news, or the order is not linked yet.
+  const existing = await supabaseAdmin
+    .from("orders")
+    .select("id")
+    .eq("lob_postcard_id", update.postcardId)
+    .limit(1);
+  if (existing.error || existing.data.length === 0) {
+    console.error("No order found for Lob postcard", update.postcardId);
+    return NextResponse.json({ error: "Order not found" }, { status: 503 });
+  }
+  return NextResponse.json({ ok: true, stale: true });
 }

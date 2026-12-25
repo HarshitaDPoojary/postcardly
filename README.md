@@ -117,6 +117,7 @@ GOOGLE_PLACES_API_KEY=xxx
      lob_status TEXT
    );
    ```
+   Then run `migration_payment_reliability.sql` in the Supabase SQL editor.
 
 5. **Generate encryption key**
    ```bash
@@ -200,12 +201,27 @@ Access at `/admin?secret=your_secret_here` to view all orders with:
 - XSS protection on success page
 - Cloudinary URL validation
 
+## Payment and mailing reliability
+
+| Problem | What the app does |
+|---|---|
+| Stripe sends the same payment twice | A unique index allows one order per payment, and Lob gets the same idempotency key |
+| The order cannot be saved | Answers 500, so Stripe sends the event again |
+| Lob is down | Marks the order `retrying`, and Stripe's retry finishes it |
+| Lob refuses the postcard (400 or 422) | Refunds the customer |
+| The order is still unfinished after 23 hours | Marks it `needs_review`, because retrying could mail twice |
+| A Lob webhook is unsigned | Rejects it |
+| Lob webhooks arrive out of order | An older status never replaces a newer one |
+
+Run the tests with `npm test`. They need no accounts or keys.
+
 ## API Routes
 
 - `POST /api/verify-address` - Verify delivery address
 - `POST /api/upload-image` - Upload image to Cloudinary
 - `POST /api/create-checkout-session` - Create Stripe payment session
 - `POST /api/stripe-webhook` - Handle successful payments and create postcards
+- `POST /api/lob-webhook` - Update delivery status from signed Lob events
 - `GET /api/get-session` - Retrieve Stripe session metadata
 - `GET /api/auto-complete-address` - Google Places autocomplete
 - `GET /api/address-from-place` - Get full address from Place ID
@@ -220,7 +236,7 @@ Access at `/admin?secret=your_secret_here` to view all orders with:
 2. **Set up production environment variables**
    - Update `NEXT_PUBLIC_BASE_URL` to your production domain
    - Use production API keys for Stripe, Lob, etc.
-   - Configure Stripe webhook endpoint in Stripe Dashboard
+   - Configure Stripe webhook endpoint in Stripe Dashboard (`checkout.session.completed` and `charge.refunded`)
 
 3. **Deploy to Vercel** (recommended)
    ```bash

@@ -8,7 +8,7 @@ const ReactQuill = dynamic(() => import('react-quill'), { ssr: false });
 
 interface SimpleAddress {
   name: string;
-  address_line1: string;make 
+  address_line1: string;
   address_line2?: string;
   city: string;
   state: string;
@@ -596,18 +596,6 @@ export default function HomePage() {
     setIsSubmitting(true);
 
     try {
-      // Build a Google Fonts URL that requests all editor fonts plus the
-      // chosen address font so the receiving service (loc) can render them.
-      const allFonts = Array.from(new Set([...(MESSAGE_FONTS || []), addressFont].filter(Boolean)));
-      const familyParams = allFonts.map((f) => `family=${f.split(" ").join("+")}`).join("&");
-      const fontsHref = `https://fonts.googleapis.com/css2?${familyParams}&display=swap`;
-
-      const fontLinkTag = `<link href="${fontsHref}" rel="stylesheet">`;
-      const webfontFamilies = allFonts.map((f) => `'${f}'`).join(",");
-      const webfontJs = `<script>WebFontConfig={google:{families:[${webfontFamilies}]}};(function(){var wf=document.createElement('script');wf.src='https://ajax.googleapis.com/ajax/libs/webfont/1/webfont.js';wf.async=true;document.head.appendChild(wf);})();</script>`;
-
-      const messageHtmlToSend = `${fontLinkTag}\n${webfontJs}\n${messageHtml || message}`;
-
       // Upload image to Cloudinary before creating checkout session
       let cloudinaryUrl = imagePreview;
       let publicId = '';
@@ -632,15 +620,6 @@ export default function HomePage() {
         publicId = uploadResult.publicId;
       }
 
-      console.log("Submitting data:", {
-        address: verifiedAddress,
-        photoUrl: cloudinaryUrl,
-        message: message.trim(),
-        messageHtml: messageHtmlToSend,
-        signature,
-        font: addressFont,
-      });
-
       const res = await fetch(`${backendBase}/api/create-checkout-session`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -649,9 +628,8 @@ export default function HomePage() {
           photoUrl: cloudinaryUrl,
           photoPublicId: publicId,
           message,
-          messageHtml: messageHtmlToSend,
           signature,
-          font: addressFont,
+          messageFont: currentMessageFont,
         }),
       });
 
@@ -1313,6 +1291,7 @@ export default function HomePage() {
                   disabled={!canWriteMessage}
                   value={signature}
                   onChange={(e) => setSignature(e.target.value)}
+                  maxLength={100}
                   placeholder="Your name or initials"
                   style={{ fontFamily: currentMessageFont || 'cursive' }}
                 />
