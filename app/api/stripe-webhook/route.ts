@@ -3,6 +3,7 @@ import Stripe from "stripe";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { encryptField, decryptField } from "@/lib/crypto";
 import { openDraft } from "@/lib/drafts";
+import { sendOrderEmail } from "@/lib/email";
 import { fulfillOrder } from "@/lib/fulfillment";
 import { buildBackHtml, createPostcard } from "@/lib/lob";
 
@@ -49,15 +50,44 @@ async function loadDraft(session: Stripe.Checkout.Session) {
   if (!draftId) throw new Error(`Session ${session.id} has no draft_id`);
   const { data, error } = await supabaseAdmin
     .from("drafts")
-    .select("id, public_token, payload_ciphertext, payload_iv, payload_auth_tag")
+    .select("id, public_token, user_id, payload_ciphertext, payload_iv, payload_auth_tag")
     .eq("id", draftId)
     .single();
   if (!data) throw new Error(`Could not load draft ${draftId}: ${error?.message}`);
-  return { id: data.id as string, token: data.public_token as string, order: openDraft(data) };
+  return {
+    id: data.id as string,
+    token: data.public_token as string,
+    userId: (data.user_id as string | null) ?? null,
+    order: openDraft(data),
+  };
 }
 
-function fulfill(session: Stripe.Checkout.Session) {
+// Mails the postcard, then tells the customer what happened. Emails are sent at most once
+// per order and kind, so a repeated Stripe event is harmless.
+async function fulfill(session: Stripe.Checkout.Session) {
+  const seen: { id: number | null } = { id: null };
+  const outcome = await fulfillSteps(session, (id) => (seen.id = id));
+  const orderId = seen.id;
+  if (orderId !== null) {
+    if (outcome === "mailed") await sendOrderEmail(orderId, "confirmed");
+    else if (outcome === "refunded") await sendOrderEmail(orderId, "refunded");
+    else if (outcome === "already_done") {
+      // An earlier attempt may have mailed it but failed before the email went out.
+      const { data } = await supabaseAdmin
+        .from("orders")
+        .select("lob_postcard_id, refunded_at")
+        .eq("id", orderId)
+        .maybeSingle();
+      if (data?.refunded_at) await sendOrderEmail(orderId, "refunded");
+      else if (data?.lob_postcard_id) await sendOrderEmail(orderId, "confirmed");
+    }
+  }
+  return outcome;
+}
+
+function fulfillSteps(session: Stripe.Checkout.Session, onOrder: (id: number) => void) {
   const paymentIntent = paymentIntentId(session.payment_intent);
+  const customerEmail = (session.customer_details?.email || session.customer_email || "").toLowerCase() || null;
 
   const update = async (orderId: number, values: Record<string, unknown>) => {
     const { error } = await supabaseAdmin.from("orders").update(values).eq("id", orderId);
@@ -78,6 +108,8 @@ function fulfill(session: Stripe.Checkout.Session) {
           stripe_payment_intent_id: paymentIntent,
           draft_id: draft.id,
           public_token: draft.token,
+          user_id: draft.userId,
+          customer_email: customerEmail,
           amount_cents: session.amount_total ?? 0,
           currency: session.currency ?? "usd",
           recipient_name: o.name,
@@ -102,7 +134,10 @@ function fulfill(session: Stripe.Checkout.Session) {
         })
         .select("*")
         .single();
-      if (data) return data;
+      if (data) {
+        onOrder(data.id);
+        return data;
+      }
       if (error?.code !== "23505") throw new Error(`Could not save order: ${error?.message}`);
 
       // 23505 = the unique index already has this session, so Stripe sent the event before.
@@ -112,6 +147,7 @@ function fulfill(session: Stripe.Checkout.Session) {
         .eq("stripe_session_id", session.id)
         .single();
       if (!existing.data) throw new Error(`Could not load order: ${existing.error?.message}`);
+      onOrder(existing.data.id);
       return existing.data;
     },
 
@@ -165,10 +201,12 @@ function fulfill(session: Stripe.Checkout.Session) {
 async function recordRefund(charge: Stripe.Charge) {
   const paymentIntent = paymentIntentId(charge.payment_intent);
   if (!charge.refunded || !paymentIntent) return; // partial refunds are ignored
-  const { error } = await supabaseAdmin
+  const { data, error } = await supabaseAdmin
     .from("orders")
     .update({ refunded_at: new Date().toISOString() })
     .eq("stripe_payment_intent_id", paymentIntent)
-    .is("refunded_at", null);
+    .is("refunded_at", null)
+    .select("id");
   if (error) throw new Error(`Could not record refund: ${error.message}`);
+  for (const row of data ?? []) await sendOrderEmail(row.id, "refunded");
 }

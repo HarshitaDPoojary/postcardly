@@ -56,7 +56,7 @@ export default async function AdminPage({
       <header className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 mb-6">
         <div>
           <h1 className="text-3xl font-bold">Postcard Orders</h1>
-          <form action="/admin/logout" method="post" className="text-xs text-gray-500 mt-1">
+          <form action="/auth/logout?next=/admin/login" method="post" className="text-xs text-gray-500 mt-1">
             Signed in as {adminEmail} ·{" "}
             <button type="submit" className="underline">Sign out</button>
           </form>

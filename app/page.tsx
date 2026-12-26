@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from "react";
 import { MESSAGE_FONTS } from "@/lib/fonts";
 import { estimateMessageLines, MAX_MESSAGE_LINES } from "@/lib/messageFit";
+import SavedAddressPicker from "@/components/SavedAddressPicker";
 import Turnstile from "@/components/Turnstile";
 
 interface SimpleAddress {
@@ -86,6 +87,9 @@ export default function HomePage() {
   const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
   const [turnstileRound, setTurnstileRound] = useState(0); // bump to get a fresh token
   const turnstileOn = Boolean(process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY);
+  // Signed-in customers can save the address to their account; guests check out the same way.
+  const [accountEmail, setAccountEmail] = useState<string | null>(null);
+  const [saveAddress, setSaveAddress] = useState(true);
 
   const maxMessageLength = 500;
 
@@ -578,6 +582,7 @@ export default function HomePage() {
           signature,
           messageFont: currentMessageFont,
           turnstileToken,
+          saveAddress: Boolean(accountEmail) && saveAddress,
         }),
       });
       // The server has used this bot-check token; get a new one in case of a retry.
@@ -660,6 +665,29 @@ export default function HomePage() {
                 Start with who you&apos;re sending this to, then pick the address.
               </p>
             </div>
+
+            <SavedAddressPicker
+              onAccount={setAccountEmail}
+              onPick={(a) => {
+                // Saved addresses were verified when they were saved.
+                setName(a.name);
+                setLine1(a.line1);
+                setLine2(a.line2);
+                setCity(a.city);
+                setState(a.state);
+                setZip(a.zip);
+                setVerifiedAddress({
+                  name: a.name,
+                  address_line1: a.line1,
+                  address_line2: a.line2 || undefined,
+                  city: a.city,
+                  state: a.state,
+                  zip: a.zip,
+                });
+                setAddressVerified(true);
+                setAddressMessage("Using a saved address ✅");
+              }}
+            />
 
             <div className="field">
               <label>
@@ -1263,6 +1291,21 @@ export default function HomePage() {
                 </h2>
                 <p className="section-subtitle">Ready to send? Review and place your order.</p>
               </div>
+              {accountEmail ? (
+                <label className="field" style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                  <input
+                    type="checkbox"
+                    checked={saveAddress}
+                    onChange={(e) => setSaveAddress(e.target.checked)}
+                    style={{ width: "auto" }}
+                  />
+                  Save this address to my account
+                </label>
+              ) : (
+                <p className="section-subtitle">
+                  Checking out as a guest. <a href="/login?next=/">Sign in</a> to save addresses and see past orders.
+                </p>
+              )}
               {turnstileOn && (
                 <Turnstile
                   key={turnstileRound}
@@ -1277,6 +1320,10 @@ export default function HomePage() {
               >
                 {isSubmitting ? "Creating checkout…" : "Send postcard ($4.00)"}
               </button>
+              <p className="section-subtitle" style={{ fontSize: 12, marginTop: 8 }}>
+                By sending, you agree to our <a href="/terms">Terms</a> and{" "}
+                <a href="/privacy">Privacy policy</a>. See the <a href="/refunds">refund policy</a>.
+              </p>
               {submitError && (
                 <p className="status-text status-bad">{submitError}</p>
               )}

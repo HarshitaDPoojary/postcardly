@@ -45,6 +45,8 @@ Optional services switch off cleanly when their keys are missing:
 |---|---|---|
 | Upstash Redis | `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN` | Rate limits are counted per server instance |
 | Cloudflare Turnstile | `NEXT_PUBLIC_TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY` | No bot check on the Pay step |
+| Resend | `RESEND_API_KEY`, `EMAIL_FROM` | No order emails (customers still have their order page) |
+| Google sign-in | `NEXT_PUBLIC_GOOGLE_SIGN_IN=true`, plus Google enabled in Supabase | Email sign-in links only |
 
 ## Installation
 
@@ -93,7 +95,8 @@ Optional services switch off cleanly when their keys are missing:
      lob_status TEXT
    );
    ```
-   Then run, in order, `migration_payment_reliability.sql` and `migration_phase2.sql` in the Supabase SQL editor.
+   Then run, in order, `migration_payment_reliability.sql`, `migration_phase2.sql` and
+   `migration_phase3.sql` in the Supabase SQL editor.
 
    **Admin account**: in Supabase go to Authentication → Users → Add user, using the admin's
    email, then run `INSERT INTO admins (email) VALUES ('you@example.com');`. Under
@@ -167,6 +170,19 @@ postcardly/
 3. **Message & Design**: Rich text editor with multiple fonts and formatting
 4. **Send**: Stripe checkout and Lob postcard creation
 
+### Customer accounts (optional)
+
+Guests check out without signing in; Stripe collects their email. Customers who sign in at `/login`
+(email link, or Google if enabled) get:
+- `/account`: every postcard they sent, with status, and their saved addresses
+- A saved-address picker on the first step, and "Save this address" at checkout
+- Earlier guest orders paid with the same email, attached to the account on sign-in
+
+### Order emails
+
+With Resend configured, customers get one email each when the card goes to print, is delivered,
+is returned, or is refunded. Each is sent at most once per order (`order_emails` table).
+
 ### Admin Panel
 
 Sign in at `/admin/login` with an email listed in the `admins` table (a magic link is emailed).
@@ -210,7 +226,12 @@ Run the tests with `npm test`. They need no accounts or keys.
 - `POST /api/stripe-webhook` - Handle successful payments and create postcards
 - `POST /api/lob-webhook` - Update delivery status from signed Lob events
 - `GET /api/orders/[token]` - The customer's private view of one order
-- `GET /auth/callback` - Completes the admin magic-link sign-in
+- `GET /auth/callback` - Completes a sign-in link (customer or admin)
+- `POST /auth/logout` - Signs out
+- `GET /api/account/addresses`, `DELETE /api/account/addresses/[id]` - The signed-in customer's saved addresses
+
+Pages: `/terms`, `/privacy`, `/refunds` and `/contact` are starting templates: have them reviewed
+before launch, and set `NEXT_PUBLIC_SUPPORT_EMAIL`.
 - `GET /api/auto-complete-address` - Google Places autocomplete
 - `GET /api/address-from-place` - Get full address from Place ID
 

@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import Stripe from "stripe";
+import { saveAddress } from "@/lib/addresses";
 import { readCheckout } from "@/lib/checkout";
+import { getCustomer } from "@/lib/customer";
 import { newPublicToken, sealDraft } from "@/lib/drafts";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { clientIp, verifyTurnstile } from "@/lib/turnstile";
@@ -24,11 +26,15 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: checked.error }, { status: 400 });
     }
 
+    // Signed in is optional: guests check out the same way, with Stripe collecting their email.
+    const customer = await getCustomer();
+    if (customer && body?.saveAddress === true) await saveAddress(customer.id, checked.order);
+
     // Save the order before payment; Stripe only ever sees the draft id.
     const publicToken = newPublicToken();
     const { data: draft, error } = await supabaseAdmin
       .from("drafts")
-      .insert({ public_token: publicToken, ...sealDraft(checked.order) })
+      .insert({ public_token: publicToken, user_id: customer?.id ?? null, ...sealDraft(checked.order) })
       .select("id")
       .single();
     if (error || !draft) {
@@ -54,6 +60,7 @@ export async function POST(request: Request) {
         },
       ],
       client_reference_id: draft.id,
+      ...(customer ? { customer_email: customer.email } : {}),
       metadata: { draft_id: draft.id },
       success_url: `${baseUrl}/success?order=${publicToken}`,
       cancel_url: `${baseUrl}/`,

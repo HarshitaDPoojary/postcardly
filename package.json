@@ -7,7 +7,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "next lint",
-    "test": "npx --yes tsx --test tests/fulfillment.test.ts tests/lob.test.ts tests/security.test.ts"
+    "test": "npx --yes tsx --test tests/fulfillment.test.ts tests/lob.test.ts tests/security.test.ts tests/accounts.test.ts"
   },
   "dependencies": {
     "@stripe/stripe-js": "^4.6.0",

@@ -24,7 +24,7 @@ export async function middleware(request: NextRequest) {
   return refreshSession(request);
 }
 
-// Keeps the admin's Supabase session cookie fresh on /admin pages.
+// Keeps the Supabase session cookie fresh on signed-in pages.
 async function refreshSession(request: NextRequest) {
   let response = NextResponse.next({ request });
   if (!process.env.NEXT_PUBLIC_SUPABASE_URL || !process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY) return response;
@@ -48,5 +48,6 @@ async function refreshSession(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/api/:path*", "/admin", "/admin/:path*"],
+  // Pages that read the session in a server component, which cannot refresh cookies itself.
+  matcher: ["/api/:path*", "/admin", "/admin/:path*", "/account", "/account/:path*"],
 };

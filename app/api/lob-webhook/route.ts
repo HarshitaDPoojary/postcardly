@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { sendOrderEmail } from "@/lib/email";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { readLobEvent, verifyLobSignature } from "@/lib/lobWebhook";
 
@@ -36,7 +37,11 @@ export async function POST(req: Request) {
     console.error("Error updating order from Lob webhook", error);
     return NextResponse.json({ error: "Not saved" }, { status: 500 });
   }
-  if (data.length > 0) return NextResponse.json({ ok: true });
+  if (data.length > 0) {
+    const kind = update.status === "delivered" ? "delivered" : update.status === "returned" ? "returned" : null;
+    if (kind) for (const row of data) await sendOrderEmail(row.id, kind);
+    return NextResponse.json({ ok: true });
+  }
 
   // Nothing changed: either this webhook is old news, or the order is not linked yet.
   const existing = await supabaseAdmin

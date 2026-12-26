@@ -28,6 +28,7 @@ export const REQUIRED: Record<string, Check> = {
 export const OPTIONAL_PAIRS: [string, string, string][] = [
   ["UPSTASH_REDIS_REST_URL", "UPSTASH_REDIS_REST_TOKEN", "shared rate limits (falls back to per-instance memory)"],
   ["NEXT_PUBLIC_TURNSTILE_SITE_KEY", "TURNSTILE_SECRET_KEY", "the bot check on the Pay step"],
+  ["RESEND_API_KEY", "EMAIL_FROM", "order emails to customers"],
 ];
 
 export function checkEnv(env: Record<string, string | undefined> = process.env) {
@@ -44,6 +45,9 @@ export function checkEnv(env: Record<string, string | undefined> = process.env) 
   for (const [a, b, feature] of OPTIONAL_PAIRS) {
     if (Boolean(env[a]) !== Boolean(env[b])) problems.push(`${a} and ${b} must be set together`);
     else if (!env[a]) notes.push(`${a} not set: ${feature} is off`);
+  }
+  if (!env.NEXT_PUBLIC_SUPPORT_EMAIL) {
+    notes.push("NEXT_PUBLIC_SUPPORT_EMAIL not set: the contact and legal pages have no email to show");
   }
   if (env.NODE_ENV === "production" && env.LOB_API_KEY?.startsWith("test_")) {
     notes.push("LOB_API_KEY is a test key: postcards will not be mailed");

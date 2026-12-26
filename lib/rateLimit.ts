@@ -13,6 +13,7 @@ export const RULES: Rule[] = [
   { prefix: "/api/address-from-place", limit: 60, windowSec: 600 },
   { prefix: "/api/auto-complete-address", limit: 150, windowSec: 600 },
   { prefix: "/api/orders/", limit: 120, windowSec: 600 }, // the success page polls
+  { prefix: "/api/account/", limit: 120, windowSec: 600 },
 ];
 
 export const ruleFor = (path: string) => RULES.find((r) => path.startsWith(r.prefix)) ?? null;
