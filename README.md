@@ -35,40 +35,16 @@ A Next.js application that allows users to send real physical postcards by uploa
 
 ## Environment Variables
 
-Create a `.env.local` file in the root directory:
+Copy [`.env.example`](.env.example) to `.env.local` and fill it in. The server checks every
+setting when it starts (`lib/env.ts`): in production a missing or malformed value stops it from
+booting, in development it is printed as a warning.
 
-```env
-NEXT_PUBLIC_BASE_URL=http://localhost:3000
+Optional services switch off cleanly when their keys are missing:
 
-# Stripe
-STRIPE_SECRET_KEY=sk_test_...
-NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY=pk_test_...
-STRIPE_WEBHOOK_SECRET=whsec_...
-
-# Supabase
-NEXT_PUBLIC_SUPABASE_URL=https://xxx.supabase.co
-SUPABASE_SERVICE_ROLE_KEY=xxx
-
-# Cloudinary
-NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME=xxx
-CLOUDINARY_API_KEY=xxx
-CLOUDINARY_API_SECRET=xxx
-NEXT_PUBLIC_CLOUDINARY_UPLOAD_PRESET=xxx
-
-# Lob
-LOB_API_KEY=test_xxx
-LOB_WEBHOOK_SECRET=xxx
-
-# Encryption
-POSTCARD_ENCRYPTION_KEY=BASE64_32BYTE_KEY
-
-# Admin Access
-ADMIN_USERNAME=admin
-ADMIN_SECRET=your_secret_here
-
-# Google Places API
-GOOGLE_PLACES_API_KEY=xxx
-```
+| Service | Keys | Without it |
+|---|---|---|
+| Upstash Redis | `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN` | Rate limits are counted per server instance |
+| Cloudflare Turnstile | `NEXT_PUBLIC_TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY` | No bot check on the Pay step |
 
 ## Installation
 
@@ -84,7 +60,7 @@ GOOGLE_PLACES_API_KEY=xxx
    ```
 
 3. **Set up environment variables**
-   - Copy `.env.local.example` to `.env.local`
+   - Copy `.env.example` to `.env.local`
    - Fill in all required API keys and secrets
 
 4. **Set up Supabase database**
@@ -117,7 +93,12 @@ GOOGLE_PLACES_API_KEY=xxx
      lob_status TEXT
    );
    ```
-   Then run `migration_payment_reliability.sql` in the Supabase SQL editor.
+   Then run, in order, `migration_payment_reliability.sql` and `migration_phase2.sql` in the Supabase SQL editor.
+
+   **Admin account**: in Supabase go to Authentication → Users → Add user, using the admin's
+   email, then run `INSERT INTO admins (email) VALUES ('you@example.com');`. Under
+   Authentication → URL Configuration, add `http://localhost:3000/auth/callback` and your
+   production `https://yourdomain.com/auth/callback` to the redirect URLs.
 
 5. **Generate encryption key**
    ```bash
@@ -188,7 +169,9 @@ postcardly/
 
 ### Admin Panel
 
-Access at `/admin?secret=your_secret_here` to view all orders with:
+Sign in at `/admin/login` with an email listed in the `admins` table (a magic link is emailed).
+The admin page shows recent orders with:
+- Photo thumbnail, for reviewing what was printed
 - Recipient information
 - Order amount
 - Lob status and postcard ID
@@ -196,10 +179,14 @@ Access at `/admin?secret=your_secret_here` to view all orders with:
 
 ### Security
 
-- Messages and signatures encrypted at rest using AES-256-GCM
-- Admin access protected with constant-time comparison
-- XSS protection on success page
-- Cloudinary URL validation
+- Orders are saved, encrypted (AES-256-GCM), before payment; Stripe only receives a draft id, never names, addresses or messages
+- Customers see their order at a private link (`/success?order=<random token>`) that shows no street address
+- Formatted messages are rebuilt from an allowlist of tags, styles and fonts before they are stored or printed
+- Admin sign-in through Supabase Auth, limited to the `admins` table
+- Per-visitor rate limits on upload, address lookup, checkout and order pages (`lib/rateLimit.ts`); webhooks are never limited
+- Optional Cloudflare Turnstile bot check before checkout
+- Security headers (CSP, HSTS, frame denial, strict referrer) in `next.config.mjs`
+- Cloudinary URL validation and Lob field-length checks before payment
 
 ## Payment and mailing reliability
 
@@ -222,7 +209,8 @@ Run the tests with `npm test`. They need no accounts or keys.
 - `POST /api/create-checkout-session` - Create Stripe payment session
 - `POST /api/stripe-webhook` - Handle successful payments and create postcards
 - `POST /api/lob-webhook` - Update delivery status from signed Lob events
-- `GET /api/get-session` - Retrieve Stripe session metadata
+- `GET /api/orders/[token]` - The customer's private view of one order
+- `GET /auth/callback` - Completes the admin magic-link sign-in
 - `GET /api/auto-complete-address` - Google Places autocomplete
 - `GET /api/address-from-place` - Get full address from Place ID
 

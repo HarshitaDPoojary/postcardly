@@ -1,4 +1,6 @@
+import { DEFAULT_FONT, knownFont } from "./fonts";
 import { MailError } from "./fulfillment";
+import { sanitizeMessageHtml } from "./messageHtml";
 
 export type Postcard = {
   to: {
@@ -66,14 +68,29 @@ export const BACK = {
   messageWidth: 2.2, // ends ~0.5 in before the ink-free area starts at 2.69 in
 } as const;
 
-export function buildBackHtml(message: string, signature: string, font: string): string {
-  // The font name comes from the browser, so only allow plain names.
-  const family = /^[A-Za-z0-9 ]{1,60}$/.test(font) ? font : "Special Elite";
+export type CardBack = {
+  message: string; // plain text, used when there is no formatted version
+  messageHtml?: string | null; // editor HTML; sanitized again here before printing
+  signature: string;
+  font: string; // default font for the whole message
+};
+
+export function buildBackHtml({ message, messageHtml, signature, font }: CardBack): string {
+  const family = knownFont(font) ?? DEFAULT_FONT;
+  const formatted = messageHtml ? sanitizeMessageHtml(messageHtml) : null;
+  const body = formatted?.html.trim()
+    ? `<div class="message rich">${formatted.html}</div>`
+    : `<div class="message">${escapeHtml(message)}</div>`;
+
+  // Only fonts from the editor's list can reach this URL.
+  const fontParams = [...new Set([family, ...(formatted?.fonts ?? [])])]
+    .map((f) => `family=${f.replace(/ /g, "+")}`)
+    .join("&");
   const columnHeight = BACK.height - 2 * BACK.safe;
   return `<html>
   <head>
     <meta charset="utf-8" />
-    <link href="https://fonts.googleapis.com/css2?family=${family.replace(/ /g, "+")}&display=swap" rel="stylesheet" />
+    <link href="https://fonts.googleapis.com/css2?${fontParams}&display=swap" rel="stylesheet" />
     <style>
       @page { size: ${BACK.width}in ${BACK.height}in; margin: 0; }
       html, body { margin: 0; padding: 0; width: ${BACK.width}in; height: ${BACK.height}in; }
@@ -92,12 +109,15 @@ export function buildBackHtml(message: string, signature: string, font: string):
         color: #111;
       }
       .message { white-space: pre-wrap; overflow-wrap: anywhere; }
+      .message.rich { white-space: normal; }
+      .message.rich p { margin: 0; }
+      .message.rich ul, .message.rich ol { margin: 0; padding-left: 1.2em; }
       .signature { margin-top: 0.15in; font-weight: 600; }
     </style>
   </head>
   <body>
     <div class="column">
-      <div class="message">${escapeHtml(message)}</div>
+      ${body}
       ${signature ? `<div class="signature">— ${escapeHtml(signature)}</div>` : ""}
     </div>
   </body>

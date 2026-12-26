@@ -10,10 +10,10 @@ cloudinary.config({
 
 export async function POST(request: NextRequest) {
   try {
-    const formData = await request.formData();
-    const file = formData.get('image') as File;
-    
-    if (!file) {
+    const formData = await request.formData().catch(() => null);
+    const file = formData?.get('image');
+
+    if (!(file instanceof File)) {
       return NextResponse.json(
         { error: 'No image file provided' },
         { status: 400 }

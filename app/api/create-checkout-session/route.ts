@@ -1,6 +1,9 @@
 import { NextResponse } from "next/server";
 import Stripe from "stripe";
 import { readCheckout } from "@/lib/checkout";
+import { newPublicToken, sealDraft } from "@/lib/drafts";
+import { supabaseAdmin } from "@/lib/supabaseAdmin";
+import { clientIp, verifyTurnstile } from "@/lib/turnstile";
 
 const stripe = new Stripe(process.env.STRIPE_SECRET_KEY!, {
   apiVersion: "2024-06-20",
@@ -8,12 +11,29 @@ const stripe = new Stripe(process.env.STRIPE_SECRET_KEY!, {
 
 export async function POST(request: Request) {
   try {
-    const order = readCheckout(
-      await request.json(),
-      process.env.NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME || ""
-    );
-    if ("error" in order) {
-      return NextResponse.json({ error: order.error }, { status: 400 });
+    const body = await request.json().catch(() => null);
+    if (!(await verifyTurnstile(body?.turnstileToken, clientIp(request.headers)))) {
+      return NextResponse.json(
+        { error: "We couldn't confirm you're not a bot. Please try again." },
+        { status: 403 }
+      );
+    }
+
+    const checked = readCheckout(body, process.env.NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME || "");
+    if ("error" in checked) {
+      return NextResponse.json({ error: checked.error }, { status: 400 });
+    }
+
+    // Save the order before payment; Stripe only ever sees the draft id.
+    const publicToken = newPublicToken();
+    const { data: draft, error } = await supabaseAdmin
+      .from("drafts")
+      .insert({ public_token: publicToken, ...sealDraft(checked.order) })
+      .select("id")
+      .single();
+    if (error || !draft) {
+      console.error("Could not save draft", error);
+      return NextResponse.json({ error: "Failed to create checkout session" }, { status: 500 });
     }
 
     const baseUrl = process.env.NEXT_PUBLIC_BASE_URL || "http://localhost:3000";
@@ -33,10 +53,17 @@ export async function POST(request: Request) {
           quantity: 1,
         },
       ],
-      success_url: `${baseUrl}/success?session_id={CHECKOUT_SESSION_ID}`,
+      client_reference_id: draft.id,
+      metadata: { draft_id: draft.id },
+      success_url: `${baseUrl}/success?order=${publicToken}`,
       cancel_url: `${baseUrl}/`,
-      metadata: order.metadata,
     });
+
+    const linked = await supabaseAdmin
+      .from("drafts")
+      .update({ stripe_session_id: session.id })
+      .eq("id", draft.id);
+    if (linked.error) console.error("Could not link draft to session", draft.id, linked.error);
 
     return NextResponse.json({ url: session.url });
   } catch (err) {

@@ -57,15 +57,27 @@ test("Lob errors say whether retrying can help", async () => {
 });
 
 test("the printed message is escaped and unsafe font names are dropped", () => {
-  const html = buildBackHtml("<script>&", "", "x';} body{");
+  const html = buildBackHtml({ message: "<script>&", signature: "", font: "x';} body{" });
   assert.ok(html.includes("&lt;script&gt;&amp;") && html.includes("Special Elite") && !html.includes("body{'"));
+});
+
+test("formatted messages print sanitized, with only the fonts they use", () => {
+  const html = buildBackHtml({
+    message: "hi",
+    messageHtml: `<span style="font-family: 'Caveat'">hi</span><img src=x onerror=alert(1)><script>x()</script>`,
+    signature: "",
+    font: "Lora",
+  });
+  assert.ok(html.includes(`class="message rich"`) && html.includes("font-family:'Caveat'"));
+  assert.ok(!html.includes("<img") && !html.includes("<script>x()"));
+  assert.ok(html.includes("family=Lora&family=Caveat&display=swap"));
 });
 
 test("the message column stays clear of Lob's address and postage area", () => {
   // Lob's ink-free area on a 4x6 back starts 0.275 + 3.2835 in from the right edge.
   const inkFreeLeft = BACK.width - 0.275 - 3.2835;
   assert.ok(BACK.safe + BACK.messageWidth < inkFreeLeft);
-  const html = buildBackHtml("hi", "me", "Lora");
+  const html = buildBackHtml({ message: "hi", signature: "me", font: "Lora" });
   assert.ok(html.includes(`width: ${BACK.messageWidth}in`) && html.includes(`size: ${BACK.width}in ${BACK.height}in`));
 });
 
@@ -80,9 +92,14 @@ test("checkout is refused before payment when the order cannot be printed", () =
     address: { name: "A", address_line1: "1 St", city: "LA", state: "CA", zip: "90001" },
     photoUrl: "https://res.cloudinary.com/me/a.jpg", message: "m".repeat(500),
   };
-  assert.ok("metadata" in readCheckout(good, "me"));
+  const ok = readCheckout({ ...good, messageFont: "Comic Sans", messageHtml: "<b onclick=x>hi</b>" }, "me");
+  if (!("order" in ok)) throw new Error(ok.error);
+  assert.equal(ok.order.font, "Special Elite"); // unknown fonts fall back
+  assert.equal(ok.order.messageHtml, "<b>hi</b>");
   for (const bad of [
     null, { ...good, message: "m".repeat(501) }, { ...good, message: " " }, { ...good, address: {} },
+    { ...good, address: { ...good.address, name: "n".repeat(41) } }, // Lob allows 40
+    { ...good, messageHtml: "x".repeat(20_001) },
     { ...good, message: "line\n".repeat(MAX_MESSAGE_LINES + 1) },
     { ...good, photoUrl: "data:image/png;base64,x" }, { ...good, photoUrl: "https://res.cloudinary.com/other/a.jpg" },
   ]) assert.ok("error" in readCheckout(bad, "me"));

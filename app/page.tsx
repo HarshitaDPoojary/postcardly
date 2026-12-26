@@ -1,7 +1,9 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
+import { MESSAGE_FONTS } from "@/lib/fonts";
 import { estimateMessageLines, MAX_MESSAGE_LINES } from "@/lib/messageFit";
+import Turnstile from "@/components/Turnstile";
 
 interface SimpleAddress {
   name: string;
@@ -80,6 +82,10 @@ export default function HomePage() {
   const [canvasRef, setCanvasRef] = useState<HTMLCanvasElement | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  // Bot check on the Pay step; null until solved (or always null when Turnstile is off).
+  const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
+  const [turnstileRound, setTurnstileRound] = useState(0); // bump to get a fresh token
+  const turnstileOn = Boolean(process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY);
 
   const maxMessageLength = 500;
 
@@ -247,44 +253,6 @@ export default function HomePage() {
   // Large set of message fonts (user-requested). The editor applies these via
   // `document.execCommand('fontName', ...)`. We also load them for previews
   // and include a font loader when sending the HTML to the server.
-  const MESSAGE_FONTS = [
-    "Special Elite",
-    "Cutive",
-    "Kalam",
-    "Lora",
-    "Dancing Script",
-    "Pacifico",
-    "Caveat",
-    "Shadows Into Light",
-    "Satisfy",
-    "Indie Flower",
-    "Cinzel",
-    "Great Vibes",
-    "Permanent Marker",
-    "Yellowtail",
-    "Parisienne",
-    "Oleo Script",
-    "Lobster Two",
-    "Courgette",
-    "Comic Neue",
-    "Delius",
-    "Sacramento",
-    "Zeyada",
-    "Allura",
-    "Caveat Brush",
-    "Cookie",
-    "Tangerine",
-    "Homemade Apple",
-    "Handlee",
-    "Italianno",
-    "Alex Brush",
-    "Reenie Beanie",
-    "Nothing You Could Do",
-    "Playball",
-    "Leckerli One",
-    "Gochi Hand",
-    "La Belle Aurore"
-  ];
 
   // Helper function to normalize address lines and prevent duplicate apt/unit info
   function normalizeAddress(line1: string, line2: string): { line1: string; line2: string } {
@@ -606,10 +574,14 @@ export default function HomePage() {
           photoUrl: cloudinaryUrl,
           photoPublicId: publicId,
           message,
+          messageHtml,
           signature,
           messageFont: currentMessageFont,
+          turnstileToken,
         }),
       });
+      // The server has used this bot-check token; get a new one in case of a retry.
+      if (turnstileOn) setTurnstileRound((r) => r + 1);
 
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
@@ -1291,7 +1263,18 @@ export default function HomePage() {
                 </h2>
                 <p className="section-subtitle">Ready to send? Review and place your order.</p>
               </div>
-              <button type="submit" className="btn primary big">
+              {turnstileOn && (
+                <Turnstile
+                  key={turnstileRound}
+                  siteKey={process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY!}
+                  onToken={setTurnstileToken}
+                />
+              )}
+              <button
+                type="submit"
+                className="btn primary big"
+                disabled={turnstileOn && !turnstileToken}
+              >
                 {isSubmitting ? "Creating checkout…" : "Send postcard ($4.00)"}
               </button>
               {submitError && (

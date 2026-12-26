@@ -1,12 +1,10 @@
+import { redirect } from "next/navigation";
+import { getAdminEmail } from "@/lib/adminAuth";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
-import { headers } from "next/headers";
-
-const adminSecret = process.env.ADMIN_SECRET!;
 
 export const dynamic = "force-dynamic";
 
 type SearchParams = {
-  secret?: string;
   q?: string;
 };
 
@@ -15,26 +13,12 @@ export default async function AdminPage({
 }: {
   searchParams: SearchParams;
 }) {
-  // Simple secret check with constant-time comparison to prevent timing attacks
-  const providedSecret = searchParams.secret || '';
-  const isAuthorized = providedSecret.length === adminSecret.length && 
-                       providedSecret === adminSecret;
-  
-  if (!adminSecret || !isAuthorized) {
-    return (
-      <main className="max-w-xl mx-auto py-20 px-4 text-center">
-        <h1 className="text-2xl font-bold mb-2">Admin</h1>
-        <p className="text-gray-600">
-          Not authorized. Access requires authentication.
-        </p>
-        <p className="text-xs text-gray-400 mt-4">
-          Contact administrator for access.
-        </p>
-      </main>
-    );
-  }
+  const adminEmail = await getAdminEmail();
+  if (!adminEmail) redirect("/admin/login");
 
-  const q = (searchParams.q || "").trim();
+  // Escape LIKE wildcards so a search for "100%" is literal.
+  const q = (searchParams.q || "").trim().slice(0, 100);
+  const pattern = q.replace(/[\\%_]/g, (c) => `\\${c}`);
 
   let query = supabaseAdmin
     .from("orders")
@@ -51,14 +35,15 @@ export default async function AdminPage({
       amount_cents,
       currency,
       lob_status,
-      lob_postcard_id
+      lob_postcard_id,
+      photo_url
     `
     )
     .order("created_at", { ascending: false })
     .limit(50);
 
   if (q) {
-    query = query.ilike("recipient_name", `%${q}%`);
+    query = query.ilike("recipient_name", `%${pattern}%`);
   }
 
   const { data: orders, error } = await query;
@@ -69,10 +54,15 @@ export default async function AdminPage({
   return (
     <main className="max-w-6xl mx-auto py-10 px-4">
       <header className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 mb-6">
-        <h1 className="text-3xl font-bold">Postcard Orders</h1>
+        <div>
+          <h1 className="text-3xl font-bold">Postcard Orders</h1>
+          <form action="/admin/logout" method="post" className="text-xs text-gray-500 mt-1">
+            Signed in as {adminEmail} ·{" "}
+            <button type="submit" className="underline">Sign out</button>
+          </form>
+        </div>
 
         <form className="flex gap-2 items-center" action="/admin" method="get">
-          <input type="hidden" name="secret" value={adminSecret} />
           <input
             type="text"
             name="q"
@@ -100,6 +90,7 @@ export default async function AdminPage({
           <table className="w-full text-sm border-collapse">
             <thead>
               <tr className="border-b bg-gray-50 text-left">
+                <th className="p-3">Photo</th>
                 <th className="p-3">Date</th>
                 <th className="p-3">Recipient</th>
                 <th className="p-3">Address</th>
@@ -114,6 +105,16 @@ export default async function AdminPage({
                   key={o.id}
                   className="border-b last:border-0 hover:bg-gray-50 align-top"
                 >
+                  <td className="p-3">
+                    {typeof o.photo_url === "string" && o.photo_url.startsWith("https://res.cloudinary.com/") ? (
+                      <a href={o.photo_url} target="_blank" rel="noreferrer">
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img src={o.photo_url} alt="" className="w-20 h-14 object-cover rounded" />
+                      </a>
+                    ) : (
+                      "—"
+                    )}
+                  </td>
                   <td className="p-3 whitespace-nowrap text-xs text-gray-700">
                     {new Date(o.created_at).toLocaleString()}
                   </td>

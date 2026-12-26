@@ -1,17 +1,34 @@
+import type { DraftOrder } from "./drafts";
+import { DEFAULT_FONT, knownFont } from "./fonts";
+import { MAX_MESSAGE_HTML, sanitizeMessageHtml } from "./messageHtml";
 import { estimateMessageLines, MAX_MESSAGE_LINES } from "./messageFit";
 
-// Stripe allows 500 characters per metadata value, which is also the message limit in the UI.
 export const MAX_MESSAGE = 500;
 export const MAX_SIGNATURE = 100;
 
-type Result = { error: string } | { metadata: Record<string, string> };
+// Lob refuses longer values, which would only be found after the customer paid.
+const MAX_LENGTH: Partial<Record<keyof DraftOrder, number>> = {
+  name: 40,
+  line1: 64,
+  line2: 64,
+  city: 200,
+  state: 30,
+  zip: 12,
+  photoUrl: 500,
+  photoPublicId: 255,
+};
+
+type Result = { error: string } | { order: DraftOrder };
 
 const text = (value: unknown) => (typeof value === "string" ? value.trim() : "");
 
 // Checks an order before the customer pays, so we never charge for a postcard we cannot print.
 export function readCheckout(body: any, cloudName: string): Result {
   const address = body?.address || {};
-  const metadata: Record<string, string> = {
+  const rawHtml = typeof body?.messageHtml === "string" ? body.messageHtml : "";
+  if (rawHtml.length > MAX_MESSAGE_HTML) return { error: "Message formatting is too long" };
+
+  const order: DraftOrder = {
     name: text(address.name),
     line1: text(address.address_line1 || address.line1),
     line2: text(address.address_line2 || address.line2),
@@ -21,25 +38,29 @@ export function readCheckout(body: any, cloudName: string): Result {
     photoUrl: text(body?.photoUrl),
     photoPublicId: text(body?.photoPublicId),
     message: text(body?.message),
+    messageHtml: rawHtml ? sanitizeMessageHtml(rawHtml).html : "",
     signature: text(body?.signature),
-    message_font: text(body?.messageFont),
+    font: knownFont(text(body?.messageFont)) ?? DEFAULT_FONT,
   };
-  const required = ["name", "line1", "city", "state", "zip", "photoUrl", "message"];
-  if (required.some((key) => !metadata[key])) return { error: "Missing required fields" };
-  if (metadata.message.length > MAX_MESSAGE) {
+
+  const required = ["name", "line1", "city", "state", "zip", "photoUrl", "message"] as const;
+  if (required.some((key) => !order[key])) return { error: "Missing required fields" };
+  if (order.message.length > MAX_MESSAGE) {
     return { error: `Message must be ${MAX_MESSAGE} characters or fewer` };
   }
-  if (estimateMessageLines(metadata.message) > MAX_MESSAGE_LINES) {
+  if (estimateMessageLines(order.message) > MAX_MESSAGE_LINES) {
     return { error: "Message has too many lines to fit on the postcard. Please remove some line breaks." };
   }
-  if (metadata.signature.length > MAX_SIGNATURE) {
+  if (order.signature.length > MAX_SIGNATURE) {
     return { error: `Signature must be ${MAX_SIGNATURE} characters or fewer` };
   }
-  if (!cloudName || !metadata.photoUrl.startsWith(`https://res.cloudinary.com/${cloudName}/`)) {
+  if (!cloudName || !order.photoUrl.startsWith(`https://res.cloudinary.com/${cloudName}/`)) {
     return { error: "Photo was not uploaded correctly. Please upload it again." };
   }
-  if (Object.values(metadata).some((value) => value.length > 500)) {
-    return { error: "One of the fields is too long" };
+  for (const [key, max] of Object.entries(MAX_LENGTH)) {
+    if (order[key as keyof DraftOrder].length > max!) {
+      return { error: key === "name" ? `Recipient name must be ${max} characters or fewer` : "One of the address fields is too long" };
+    }
   }
-  return { metadata };
+  return { order };
 }

@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import Stripe from "stripe";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { encryptField, decryptField } from "@/lib/crypto";
+import { openDraft } from "@/lib/drafts";
 import { fulfillOrder } from "@/lib/fulfillment";
 import { buildBackHtml, createPostcard } from "@/lib/lob";
 
@@ -42,8 +43,20 @@ export async function POST(request: Request) {
 const paymentIntentId = (value: string | { id: string } | null) =>
   typeof value === "string" ? value : value?.id ?? null;
 
+// The order the customer saved before paying (see app/api/create-checkout-session).
+async function loadDraft(session: Stripe.Checkout.Session) {
+  const draftId = session.metadata?.draft_id;
+  if (!draftId) throw new Error(`Session ${session.id} has no draft_id`);
+  const { data, error } = await supabaseAdmin
+    .from("drafts")
+    .select("id, public_token, payload_ciphertext, payload_iv, payload_auth_tag")
+    .eq("id", draftId)
+    .single();
+  if (!data) throw new Error(`Could not load draft ${draftId}: ${error?.message}`);
+  return { id: data.id as string, token: data.public_token as string, order: openDraft(data) };
+}
+
 function fulfill(session: Stripe.Checkout.Session) {
-  const meta = session.metadata || {};
   const paymentIntent = paymentIntentId(session.payment_intent);
 
   const update = async (orderId: number, values: Record<string, unknown>) => {
@@ -53,30 +66,38 @@ function fulfill(session: Stripe.Checkout.Session) {
 
   return fulfillOrder({
     async saveOrder() {
-      const message = encryptField(meta.message || "");
-      const signature = meta.signature ? encryptField(meta.signature) : null;
+      const draft = await loadDraft(session);
+      const o = draft.order;
+      const message = encryptField(o.message);
+      const html = o.messageHtml ? encryptField(o.messageHtml) : null;
+      const signature = o.signature ? encryptField(o.signature) : null;
       const { data, error } = await supabaseAdmin
         .from("orders")
         .insert({
           stripe_session_id: session.id,
           stripe_payment_intent_id: paymentIntent,
+          draft_id: draft.id,
+          public_token: draft.token,
           amount_cents: session.amount_total ?? 0,
           currency: session.currency ?? "usd",
-          recipient_name: meta.name || null,
-          address_line1: meta.line1 || null,
-          address_line2: meta.line2 || null,
-          city: meta.city || null,
-          state: meta.state || null,
-          zip: meta.zip || null,
-          photo_url: meta.photoUrl,
-          photo_public_id: meta.photoPublicId || null,
+          recipient_name: o.name,
+          address_line1: o.line1,
+          address_line2: o.line2 || null,
+          city: o.city,
+          state: o.state,
+          zip: o.zip,
+          photo_url: o.photoUrl,
+          photo_public_id: o.photoPublicId || null,
           message_ciphertext: message.ciphertext,
           message_iv: message.iv,
           message_auth_tag: message.authTag,
+          message_html_ciphertext: html?.ciphertext ?? null,
+          message_html_iv: html?.iv ?? null,
+          message_html_auth_tag: html?.authTag ?? null,
           signature_ciphertext: signature?.ciphertext ?? null,
           signature_iv: signature?.iv ?? null,
           signature_auth_tag: signature?.authTag ?? null,
-          font_family: meta.message_font || null,
+          font_family: o.font,
           lob_status: "pending",
         })
         .select("*")
@@ -100,6 +121,9 @@ function fulfill(session: Stripe.Checkout.Session) {
       const signature = row.signature_ciphertext
         ? decryptField(row.signature_ciphertext, row.signature_iv, row.signature_auth_tag)
         : "";
+      const messageHtml = row.message_html_ciphertext
+        ? decryptField(row.message_html_ciphertext, row.message_html_iv, row.message_html_auth_tag)
+        : null;
       return createPostcard(
         {
           orderId: row.id,
@@ -112,7 +136,7 @@ function fulfill(session: Stripe.Checkout.Session) {
             address_zip: row.zip,
           },
           front: row.photo_url,
-          back: buildBackHtml(message, signature, row.font_family || ""),
+          back: buildBackHtml({ message, messageHtml, signature, font: row.font_family || "" }),
         },
         `postcard-${session.id}`,
         process.env.LOB_API_KEY!
